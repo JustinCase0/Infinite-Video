@@ -1,0 +1,1042 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mach-Windkanal – Bilder rein, Strömungsvideo raus</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#0b0e13;--card:#151a22;--line:#28303c;--tx:#e9edf3;--mut:#93a0b2;--acc:#ffb02e;--err:#ff6b5e}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:grid;grid-template-columns:360px minmax(0,1fr);height:100vh}
+#panel{overflow-y:auto;padding:18px 16px 28px;border-right:1px solid var(--line)}
+h1{font-size:19px;margin:0 0 2px}h2{font-size:14px;margin:0 0 10px}
+p{margin:0}.mut{color:var(--mut);font-size:12.5px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:14px}
+#drop{border:1.5px dashed #46536a;border-radius:8px;padding:16px 10px;text-align:center;cursor:pointer;background:none;color:inherit;width:100%;font:inherit}
+#drop:hover,#drop.over{border-color:var(--acc)}
+button,select,input[type=number],input[type=text]{font:inherit;color:inherit;background:#0e1218;border:1px solid var(--line);border-radius:7px;padding:7px 9px;min-width:0}
+button{cursor:pointer}button:hover{border-color:#5b6a82}button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:flex;align-items:center;gap:8px;margin-top:9px}.row>label:first-child{flex:1}
+.row input[type=number]{width:84px;text-align:right}.row select{width:178px}.row input[type=range]{width:120px}
+.row output{width:44px;text-align:right;font-variant-numeric:tabular-nums}
+input[type=range],input[type=checkbox]{accent-color:var(--acc)}
+.btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}.btns button{padding:5px 9px;font-size:13px}
+.obj{display:flex;align-items:center;gap:9px;width:100%;text-align:left;margin-top:7px;padding:5px 8px}
+.obj.on{border-color:var(--acc)}.obj canvas{width:46px;height:32px;flex:none}
+.obj span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#go{width:100%;background:var(--acc);color:#1b1200;border:0;font-weight:700;font-size:16px;padding:13px;margin-top:14px}
+#cancel{width:100%;margin-top:10px}
+progress{width:100%;height:9px;accent-color:var(--acc)}
+#result video{width:100%;max-height:360px;background:#000;border-radius:7px;margin:8px 0}
+#result a{color:var(--acc)}
+#stage{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:14px;min-width:0;min-height:0;position:relative}
+#frame{position:relative;box-shadow:0 0 0 1px var(--line)}
+#frame canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#ui{touch-action:none}
+#bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center}
+#status{font-variant-numeric:tabular-nums}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#263041;border:1px solid #46536a;border-radius:8px;padding:10px 16px;max-width:80vw;display:none;z-index:5}
+#toast.err{border-color:var(--err)}
+details summary{cursor:pointer;font-weight:600}
+[hidden]{display:none!important}
+@media(max-width:760px){body{display:block;height:auto}#panel{border:0}#stage{height:88vh}}
+</style>
+</head>
+<body>
+<div id="panel">
+  <h1>Mach-Windkanal</h1>
+  <p class="mut">Bilder in den Luftstrom ziehen, Wind einstellen, Video erstellen.</p>
+
+  <section id="secObj"><h2>1. Bilder</h2>
+    <button id="drop" type="button"><b>Bilder hierher ziehen</b><br><span class="mut">oder klicken · PNG, JPG, WebP</span></button>
+    <input id="file" type="file" accept="image/*" multiple hidden>
+    <div class="row"><label for="demo">Beispiel</label><select id="demo"><option value="">Hinzufügen …</option><option value="car">Auto</option><option value="e:🐄">Kuh</option><option value="e:🚙">Geländewagen</option><option value="e:🚚">Lkw</option><option value="e:🐘">Elefant</option><option value="e:🍔">Burger</option><option value="ball">Kugel</option><option value="wedge">Keil</option></select></div>
+    <div id="list"></div>
+    <div id="props" hidden>
+      <div class="row"><label for="oW">Größe</label><input id="oW" type="range" min="5" max="100" step="1"><output id="oWo"></output></div>
+      <div class="row"><label for="oR">Drehung</label><input id="oR" type="range" min="-180" max="180" step="1"><output id="oRo"></output></div>
+      <div class="row"><label><input id="oBg" type="checkbox"> Einfarbigen Hintergrund entfernen</label></div>
+      <div class="row" id="tolRow"><label for="oT">Toleranz</label><input id="oT" type="range" min="4" max="140" step="1"><output id="oTo"></output></div>
+      <div class="btns"><button id="oFlip" type="button">Spiegeln</button><button id="oDup" type="button">Duplizieren</button><button id="oDel" type="button">Löschen</button><button id="oArr" type="button">Alle anordnen</button></div>
+    </div>
+  </section>
+
+  <section id="secWind"><h2>2. Wind</h2>
+    <div class="row"><label for="unit">Einheit</label><select id="unit"><option value="mach">Mach</option><option value="kmh">km/h</option></select></div>
+    <div class="row"><label for="m0">Startwind</label><input id="m0" type="number"></div>
+    <div class="row"><label for="m1">Endwind</label><input id="m1" type="number"></div>
+    <div class="row"><label for="ramp">Anstieg dauert (s)</label><input id="ramp" type="number" min="0" max="120" step="0.5"></div>
+    <div class="row"><label for="dur">Videolänge (s)</label><input id="dur" type="number" min="1" max="120" step="1"></div>
+    <div class="row"><label for="kind">Umgebung</label><select id="kind"><option value="tunnel">Windkanal (wie Reel)</option><option value="free">Freie Luft</option></select></div>
+    <p class="mut" id="kindInfo" style="margin-top:8px"></p>
+  </section>
+
+  <section id="secLook"><h2>3. Aussehen</h2>
+    <div class="row"><label for="mode">Farben zeigen</label><select id="mode"><option value="mach">Machzahl</option><option value="pressure">Druck</option><option value="density">Dichte</option><option value="schlieren">Schlieren (Stoßwellen)</option></select></div>
+    <div class="row"><label for="vmax">Skala bis Mach (leer = auto)</label><input id="vmax" type="number" min="0.05" max="8" step="0.1" placeholder="auto"></div>
+    <div class="row"><label for="pn">Partikelstriche</label><input id="pn" type="range" min="0" max="100"><output id="pno"></output></div>
+    <div class="row"><label><input id="legend" type="checkbox"> Farbskala im Video</label></div>
+    <div class="row"><label><input id="speed" type="checkbox"> Windgeschwindigkeit im Video</label></div>
+    <div class="row"><label for="title">Titel</label><input id="title" type="text" maxlength="80" placeholder="optional" style="width:178px"></div>
+  </section>
+
+  <section id="secOut"><h2>4. Video</h2>
+    <div class="row"><label for="q">Genauigkeit</label><select id="q"><option value="270">Entwurf</option><option value="405">Gut</option><option value="540">Hoch</option><option value="720">Sehr hoch</option><option value="1080">Maximal (langsam)</option></select></div>
+    <div class="row"><label for="res">Auflösung</label><select id="res"><option value="1080">1080 × 1920</option><option value="2160">2160 × 3840 (4K)</option></select></div>
+    <div class="row"><label for="fps">Bilder pro Sekunde</label><select id="fps"><option>30</option><option>60</option></select></div>
+    <details class="row" style="display:block"><summary>Feineinstellung</summary>
+      <div class="row"><label for="cross">Tempo: Luft quert das Bild in (s)</label><input id="cross" type="number" min="0.2" max="20" step="0.1"></div>
+      <div class="row"><label for="visc">Zähigkeit</label><select id="visc"><option value="60000">gering (mehr Wirbel)</option><option value="20000">normal</option><option value="5000">hoch (ruhiger)</option></select></div>
+      <div class="row"><label for="pre">Vorlauf ohne Aufnahme (s)</label><input id="pre" type="number" min="0" max="20" step="0.5"></div>
+      <div class="btns"><button id="defaults" type="button">Standardwerte</button></div>
+    </details>
+  </section>
+  <button id="go" type="button">Video erstellen</button>
+  <section id="job" hidden><h2 id="jobT">Simulation läuft</h2><progress id="prog" max="1" value="0"></progress><p class="mut" id="jobI"></p><button id="cancel" type="button">Abbrechen</button></section>
+  <section id="result" hidden></section>
+</div>
+<div id="stage">
+  <div id="frame"><canvas id="out" width="540" height="960"></canvas><canvas id="ui"></canvas></div>
+  <div id="bar"><button id="restart" type="button">Vorschau neu starten</button><button id="pause" type="button">Pause</button><span id="status" class="mut"></span></div>
+</div>
+<div id="toast" role="status"></div>
+<script>
+'use strict';
+/* ===== Grundlagen ===== */
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const FH = 16 / 9, KMH = 1235, GAMMA = 1.4;
+const DEFAULTS = { unit: 'mach', m0: 0.3, m1: 1.8, ramp: 4, dur: 10, kind: 'tunnel', mode: 'mach', vmax: null, pn: 55, legend: true, speed: false, title: '', q: 540, res: 1080, fps: 60, cross: 0.8, visc: 20000, pre: 0 };
+let cfg = { ...DEFAULTS };
+try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem('machkanal.v1') || '{}') }; } catch (e) { /* Standardwerte */ }
+const save = () => { try { localStorage.setItem('machkanal.v1', JSON.stringify(cfg)); } catch (e) { /* egal */ } };
+let toastT = 0;
+function toast(msg, err) { const t = $('toast'); t.textContent = msg; t.className = err ? 'err' : ''; t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => { t.style.display = 'none'; }, err ? 9000 : 4500); }
+const de = (v, d = 1) => v.toFixed(d).replace('.', ',');
+
+const glc = document.createElement('canvas');
+const gl = glc.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+if (!gl || !gl.getExtension('EXT_color_buffer_float')) {
+  document.body.innerHTML = '<p style="padding:40px">Diese Seite braucht eine Grafikkarte mit WebGL2. Bitte in Chrome unter chrome://settings/system die Grafikbeschleunigung einschalten und neu laden.</p>';
+  throw new Error('WebGL2 mit Float-Zielen fehlt');
+}
+glc.addEventListener('webglcontextlost', (e) => { e.preventDefault(); halted = true; if (job) job.cancel = true; toast('Die Grafikkarte hat die Berechnung abgebrochen. Bitte Seite neu laden und eine niedrigere Genauigkeit wählen.', true); });
+const HEAD = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+`;
+const VS = HEAD + 'void main(){ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); gl_Position=vec4(p*2.-1.,0.,1.); }';
+function program(vs, fs) {
+  const p = gl.createProgram();
+  for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o);
+    if (!gl.getShaderParameter(o, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(o));
+    gl.attachShader(p, o);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(p));
+  const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = { loc: gl.getUniformLocation(p, a.name), type: a.type }; }
+  return { p, u };
+}
+// Programm aktivieren und Uniforms/Texturen setzen
+function use(pr, vals) {
+  gl.useProgram(pr.p);
+  let unit = 0;
+  for (const k in vals) {
+    const u = pr.u[k]; if (!u) continue;
+    const v = vals[k];
+    if (u.type === gl.SAMPLER_2D) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, v); gl.uniform1i(u.loc, unit++); }
+    else if (u.type === gl.INT || u.type === gl.BOOL) gl.uniform1i(u.loc, v);
+    else if (u.type === gl.INT_VEC2) gl.uniform2i(u.loc, v[0], v[1]);
+    else if (u.type === gl.FLOAT_VEC2) gl.uniform2f(u.loc, v[0], v[1]);
+    else if (u.type === gl.FLOAT_VEC4) gl.uniform4f(u.loc, v[0], v[1], v[2], v[3]);
+    else gl.uniform1f(u.loc, v);
+  }
+}
+function tex(w, h, f, linear, data) {
+  const t = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, f, w, h);
+  const q = linear ? gl.LINEAR : gl.NEAREST;
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, q); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, q);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  if (data) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.FLOAT, data);
+  return t;
+}
+function fbo(...ts) {
+  const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  ts.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0));
+  gl.drawBuffers(ts.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
+  return f;
+}
+gl.bindVertexArray(gl.createVertexArray());
+gl.disable(gl.DITHER);
+function pass(f, w, h) { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, w, h); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+
+/* ===== Strömungslöser: kompressible Navier-Stokes-Gleichungen, Finite Volumen =====
+   MUSCL (van Leer) + HLLC-Fluss (an Stößen HLL) + Runge-Kutta 2.
+   Einheiten: Zellbreite = 1, Schallgeschwindigkeit = 1, Dichte = 1. Zeile 0 = Bildoberkante. */
+const FS_STEP = HEAD + `
+uniform sampler2D uU, uU0, uMask;
+uniform ivec2 uN;
+uniform float uDt, uMu, uMach;
+uniform int uStage, uTunnel;
+out vec4 o;
+const float G=1.4, G1=0.4;
+vec4 prim(vec4 U){ float r=max(U.x,1e-3); vec2 v=U.yz/r; return vec4(r,v,max(G1*(U.w-0.5*r*dot(v,v)),1e-3)); }
+vec4 cons(vec4 W){ return vec4(W.x,W.x*W.yz,W.w/G1+0.5*W.x*dot(W.yz,W.yz)); }
+bool solid(ivec2 c){ if(c.x<0||c.y<0||c.x>=uN.x||c.y>=uN.y) return false; return texelFetch(uMask,c,0).r>0.5; }
+vec4 raw(ivec2 c){ return prim(texelFetch(uU,c,0)); }
+float isen(float m){ return pow(1.+0.2*m*m,-3.5); }
+// Zustand inkl. Randbedingungen
+vec4 cell(ivec2 c){
+  if(uTunnel==1){
+    float s=1.;
+    if(c.y<0){ c.y=-1-c.y; s=-1.; } else if(c.y>=uN.y){ c.y=2*uN.y-1-c.y; s=-1.; }
+    vec4 W;
+    if(c.x<0){            // Einlass: Ruhekessel mit festem Gesamtdruck
+      W=raw(ivec2(0,c.y)); float u=clamp(W.y,0.,0.98);
+      float T=1.-0.2*u*u; W=vec4(pow(T,2.5),u,0.,pow(T,3.5)/G);
+    } else if(c.x>=uN.x){ // Auslass: Gegendruck, bei Überschall freie Ausströmung
+      W=raw(ivec2(uN.x-1,c.y)); float a=sqrt(G*W.w/W.x);
+      W.y=max(W.y,0.);
+      if(W.y<a){ float pb=isen(uMach)/G; W.x*=pow(clamp(pb/W.w,.2,5.),1./G); W.w=pb; }
+    } else W=raw(c);
+    W.z*=s; return W;
+  }
+  vec4 F=vec4(1.,uMach,0.,1./G);
+  if(c.x>=uN.x){
+    vec4 W=raw(ivec2(uN.x-1,clamp(c.y,0,uN.y-1))); float a=sqrt(G*W.w/W.x);
+    W.y=max(W.y,0.);
+    if(W.y<a) W.w=F.w;
+    return W;
+  }
+  if(c.x<0||c.y<0||c.y>=uN.y) return F;
+  return raw(c);
+}
+vec4 vl(vec4 a,vec4 b){ vec4 p=a*b; return mix(vec4(0.),2.*p/(a+b+vec4(equal(a+b,vec4(0.)))),vec4(greaterThan(p,vec4(0.)))); }
+vec4 flux(vec4 W){ float E=W.w/G1+0.5*W.x*dot(W.yz,W.yz); return vec4(W.x*W.y,W.x*W.y*W.y+W.w,W.x*W.y*W.z,(E+W.w)*W.y); }
+vec4 riemann(vec4 L,vec4 R,float hll){
+  float aL=sqrt(G*L.w/L.x), aR=sqrt(G*R.w/R.x);
+  float sl=sqrt(L.x), sr=sqrt(R.x), w=1./(sl+sr);
+  float u=(sl*L.y+sr*R.y)*w, a=(sl*aL+sr*aR)*w;
+  float SL=min(L.y-aL,u-a), SR=max(R.y+aR,u+a);
+  if(SL>=0.) return flux(L);
+  if(SR<=0.) return flux(R);
+  vec4 UL=cons(L), UR=cons(R), FL=flux(L), FR=flux(R);
+  vec4 H=(SR*FL-SL*FR+SL*SR*(UR-UL))/(SR-SL);
+  if(hll>=1.) return H;
+  float qL=L.x*(SL-L.y), qR=R.x*(SR-R.y);
+  float S=(R.w-L.w+qL*L.y-qR*R.y)/(qL-qR);
+  vec4 C;
+  if(S>=0.){ float k=qL/(SL-S); C=FL+SL*(k*vec4(1.,S,L.z,UL.w/L.x+(S-L.y)*(S+L.w/qL))-UL); }
+  else     { float k=qR/(SR-S); C=FR+SR*(k*vec4(1.,S,R.z,UR.w/R.x+(S-R.y)*(S+R.w/qR))-UR); }
+  return mix(C,H,hll);
+}
+const vec4 MIR=vec4(1.,-1.,1.,1.);
+// Fluss durch die Fläche zwischen b und c (a,b | c,d), x = Flächennormale
+vec4 face(vec4 a,vec4 b,vec4 c,vec4 d,bool sa,bool sb,bool sc,bool sd,float hll){
+  if(sb) b=c*MIR; if(sc) c=b*MIR;
+  if(sa) a=b*MIR; if(sd) d=c*MIR;
+  if(sb) a=d*MIR; if(sc) d=a*MIR;
+  vec4 L=b+0.5*vl(b-a,c-b), R=c-0.5*vl(c-b,d-c);
+  vec4 F=riemann(L,R,hll);
+  // Reibung und Wärmeleitung; an Wänden haftet die Luft
+  vec2 dv=c.yz-b.yz, vm=0.5*(b.yz+c.yz); float dT=c.w/c.x-b.w/b.x;
+  if(sb){ dv=2.*c.yz; vm=vec2(0.); dT=0.; } else if(sc){ dv=-2.*b.yz; vm=vec2(0.); dT=0.; }
+  F.yz-=uMu*dv; F.w-=uMu*(dot(vm,dv)+dT*4.86);
+  return F;
+}
+float jump(vec4 a,vec4 b,bool s){ return s?0.:abs(a.w-b.w)/min(a.w,b.w); }
+void main(){
+  ivec2 c=ivec2(gl_FragCoord.xy);
+  vec4 U0=texelFetch(uU0,c,0);
+  if(solid(c)){ o=cons(vec4(0.8,0.,0.,0.5)); return; }
+  const ivec2 X=ivec2(1,0), Y=ivec2(0,1);
+  vec4 q=cell(c);
+  vec4 l=cell(c-X), ll=cell(c-2*X), r=cell(c+X), rr=cell(c+2*X);
+  vec4 t=cell(c-Y), tt=cell(c-2*Y), b=cell(c+Y), bb=cell(c+2*Y);
+  bool sl=solid(c-X), sll=solid(c-2*X), sr=solid(c+X), srr=solid(c+2*X);
+  bool st=solid(c-Y), stt=solid(c-2*Y), sb=solid(c+Y), sbb=solid(c+2*Y);
+  // Stoß-Sensor quer zur Fläche (unterdrückt Gitterartefakte an starken Stößen)
+  vec4 lt=cell(c-X-Y), lb=cell(c-X+Y), rt=cell(c+X-Y), rb=cell(c+X+Y);
+  bool slt=solid(c-X-Y), slb=solid(c-X+Y), srt=solid(c+X-Y), srb=solid(c+X+Y);
+  float jv=max(jump(q,t,st),jump(q,b,sb)), jh=max(jump(q,l,sl),jump(q,r,sr));
+  #define SN(j,n,sn,n1,s1,n2,s2) smoothstep(.3,.9,max(j, sn?0.:max(jump(n,n1,s1),jump(n,n2,s2))))
+  vec4 Fl=face(ll,l,q,r,sll,sl,false,sr,SN(jv,l,sl,lt,slt,lb,slb));
+  vec4 Fr=face(l,q,r,rr,sl,false,sr,srr,SN(jv,r,sr,rt,srt,rb,srb));
+  vec4 Ft=face(tt.xzyw,t.xzyw,q.xzyw,b.xzyw,stt,st,false,sb,SN(jh,t,st,lt,slt,rt,srt)).xzyw;
+  vec4 Fb=face(t.xzyw,q.xzyw,b.xzyw,bb.xzyw,st,false,sb,sbb,SN(jh,b,sb,lb,slb,rb,srb)).xzyw;
+  vec4 U=texelFetch(uU,c,0)-uDt*(Fr-Fl+Fb-Ft);
+  if(uStage==1) U=0.5*(U0+U);
+  float p=G1*(U.w-0.5*dot(U.yz,U.yz)/U.x);
+  if(!(U.x>5e-3) || !(p>2e-3) || U.x>50. || p>200.){   // Notfall: aus Nachbarn mitteln
+    vec4 W=vec4(0.); float n=0.;
+    if(!sl){W+=l;n++;} if(!sr){W+=r;n++;} if(!st){W+=t;n++;} if(!sb){W+=b;n++;}
+    W=n>0.?W/n:q; W.x=max(W.x,1e-2); W.w=max(W.w,5e-3); U=cons(W);
+  }
+  o=U;
+}`;
+const FS_SPEED = HEAD + `
+uniform sampler2D uU, uMask; uniform ivec2 uN; uniform int uFirst; out vec4 o;
+void main(){ ivec2 b=ivec2(gl_FragCoord.xy)*8; float m=0.;
+  for(int j=0;j<8;j++) for(int i=0;i<8;i++){ ivec2 c=b+ivec2(i,j); if(c.x>=uN.x||c.y>=uN.y) continue;
+    vec4 U=texelFetch(uU,c,0); float s=U.x;
+    if(uFirst==1){ if(texelFetch(uMask,c,0).r>0.5) continue; vec2 v=U.yz/U.x; float p=.4*(U.w-.5*U.x*dot(v,v)); s=abs(v.x)+abs(v.y)+2.*sqrt(1.4*max(p,1e-4)/U.x); }
+    if(!(s<1e6)) s=1e6; m=max(m,s); }
+  o=vec4(m); }`;
+const FS_FIELD = HEAD + `
+uniform sampler2D uU, uMask; uniform ivec2 uN;
+layout(location=0) out vec4 A; layout(location=1) out vec4 B;
+void main(){ ivec2 c=ivec2(gl_FragCoord.xy); vec4 U=texelFetch(uU,c,0);
+  if(texelFetch(uMask,c,0).r>0.5){ vec4 S=vec4(0.); float n=0.;
+    for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){ ivec2 d=clamp(c+ivec2(i,j),ivec2(0),uN-1); if(texelFetch(uMask,d,0).r<0.5){ S+=texelFetch(uU,d,0); n++; } }
+    vec4 V=n>0.?S/n:U; float p=.4*(V.w-.5*dot(V.yz,V.yz)/V.x);
+    A=vec4(0.,p,V.x,1.); B=vec4(0.); return; }
+  vec2 v=U.yz/U.x; float p=max(.4*(U.w-.5*U.x*dot(v,v)),1e-4);
+  A=vec4(length(v)/sqrt(1.4*p/U.x),p,U.x,0.); B=vec4(v,0.,1.); }`;
+const FS_SHOW = HEAD + `
+uniform sampler2D uA; uniform vec2 uN, uOff, uVis, uRes, uRange; uniform int uMode; out vec4 o;
+vec4 bic(vec2 p){ // kubische B-Spline-Interpolation mit 4 Zugriffen
+  vec2 i=floor(p-.5)+.5, f=p-i, f2=f*f, f3=f2*f;
+  vec2 w0=(1.-f)*(1.-f)*(1.-f)/6., w1=(4.-6.*f2+3.*f3)/6., w3=f3/6., w2=1.-w0-w1-w3;
+  vec2 g0=w0+w1, g1=w2+w3, h0=(i-1.+w1/g0)/uN, h1=(i+1.+w3/g1)/uN;
+  return g0.y*(g0.x*texture(uA,h0)+g1.x*texture(uA,vec2(h1.x,h0.y)))+g1.y*(g0.x*texture(uA,vec2(h0.x,h1.y))+g1.x*texture(uA,h1)); }
+vec3 jet(float t){ t=clamp(t,0.,1.); return clamp(vec3(1.5-abs(4.*t-3.),1.5-abs(4.*t-2.),1.5-abs(4.*t-1.)),0.,1.); }
+void main(){ vec2 f=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y)/uRes; vec2 p=uOff+f*uVis;
+  if(uMode==3){ vec2 e=vec2(.75,0.); float gx=bic(p+e).z-bic(p-e).z, gy=bic(p+e.yx).z-bic(p-e.yx).z;
+    float g=length(vec2(gx,gy))/1.5*uVis.x/max(bic(p).z,.05); o=vec4(vec3(exp(-g*.055))*vec3(.97,.98,1.),1.); return; }
+  vec4 a=bic(p); float v=uMode==0?a.x:uMode==1?a.y*1.4:a.z;
+  o=vec4(jet((v-uRange.x)/(uRange.y-uRange.x)),1.); }`;
+const FS_PART = HEAD + `
+uniform sampler2D uP, uB, uMask; uniform vec2 uN; uniform float uT, uSeed; out vec4 o;
+uint h(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
+float rnd(inout uint s){ s=h(s+0x9e3779b9u); return float(s>>8)/16777216.; }
+vec2 V(vec2 p){ return texture(uB,p/uN).xy; }
+void main(){ ivec2 c=ivec2(gl_FragCoord.xy); vec4 P=texelFetch(uP,c,0); vec2 p=P.xy;
+  float d=uT/4.; for(int i=0;i<4;i++){ vec2 m=p+.5*d*V(p); p+=d*V(m); }
+  P.z+=1.;
+  bool out_=p.x<0.||p.y<0.||p.x>=uN.x||p.y>=uN.y;
+  if(out_||P.z>P.w||texelFetch(uMask,ivec2(clamp(p,vec2(0.),uN-1.)),0).r>.5){
+    uint s=uint(c.x)*1973u+uint(c.y)*92771u+uint(uSeed)*26699u; float a=rnd(s),b=rnd(s),l=rnd(s);
+    if(p.x>=uN.x&&P.z<=P.w){ o=vec4(clamp(p.x-uN.x,0.,uN.x*.5),b*uN.y,10.,50.+90.*l); return; } // rechts hinaus -> links wieder herein
+    o=vec4(a*uN.x,b*uN.y,0.,40.+90.*l); return; }
+  o=vec4(p,P.zw); }`;
+const VS_PART = HEAD + `
+uniform sampler2D uP, uB; uniform vec2 uN, uOff, uVis, uRes; uniform float uLen, uWid, uAlpha; uniform int uPW;
+out float vA; out vec2 vE;
+void main(){ int id=gl_VertexID/6, k=gl_VertexID%6; vec4 P=texelFetch(uP,ivec2(id%uPW,id/uPW),0);
+  vec2 s=uRes/uVis, v=texture(uB,P.xy/uN).xy;
+  vec2 a=(P.xy-uOff)*s, d=v*uLen; float L=length(d); vec2 t=L>1e-3?d/L:vec2(1.,0.), n=vec2(-t.y,t.x);
+  float e=(k==1||k==4||k==5)?1.:0., g=(k==2||k==3||k==5)?1.:-1.;
+  float rk=fract(float(id)*.618034); float w=uWid*(.7+.6*rk);
+  vec2 q=mix(a-d*(.6+.8*rk)-t*w,a+t*w,e)+n*g*w;
+  vE=vec2(e,g); vA=uAlpha*(.35+.65*rk)*smoothstep(0.,8.,P.z)*(1.-smoothstep(P.w-10.,P.w,P.z));
+  gl_Position=vec4(q/uRes*2.-1.,0.,1.); gl_Position.y*=-1.; }`;
+const FS_PDRAW = HEAD + 'in float vA; in vec2 vE; out vec4 o; void main(){ float a=vA*(1.-smoothstep(.3,1.,abs(vE.y)))*smoothstep(0.,.6,vE.x); o=vec4(vec3(a),a); }';
+const PR = { step: program(VS, FS_STEP), speed: program(VS, FS_SPEED), field: program(VS, FS_FIELD), show: program(VS, FS_SHOW), part: program(VS, FS_PART), pdraw: program(VS_PART, FS_PDRAW) };
+
+class Sim {
+  constructor(Wv, set) {
+    this.set = set;                       // eingefrorene Einstellungen
+    this.Wv = Wv; this.Hv = Math.round(Wv * FH);
+    const free = set.kind === 'free';
+    this.L = Math.round(Wv * (free ? 0.3 : 0.12)); this.R = Math.round(Wv * 0.3); this.T = free ? Math.round(Wv * 0.35) : 0;
+    this.W = Wv + this.L + this.R; this.H = this.Hv + 2 * this.T;
+    const { W, H } = this;
+    const m = set.m0, u = new Float32Array(W * H * 4);
+    let r, v, p;
+    if (free) { r = 1; v = m; p = 1 / GAMMA; } else { const T = 1 / (1 + 0.2 * Math.min(m, 0.95) ** 2); r = T ** 2.5; v = Math.min(m, 0.95) * Math.sqrt(T); p = T ** 3.5 / GAMMA; }
+    for (let i = 0; i < W * H; i++) { u[i * 4] = r; u[i * 4 + 1] = r * v; u[i * 4 + 3] = p / 0.4 + 0.5 * r * v * v; }
+    this.u = [tex(W, H, gl.RGBA32F, false, u), tex(W, H, gl.RGBA32F), tex(W, H, gl.RGBA32F)];
+    this.f = this.u.map((t) => fbo(t));
+    this.A = tex(W, H, gl.RGBA16F, true); this.B = tex(W, H, gl.RGBA16F, true); this.fF = fbo(this.A, this.B);
+    this.mask = tex(W, H, gl.R8);
+    this.red = []; let w = W, h = H;
+    do { w = Math.ceil(w / 8); h = Math.ceil(h / 8); const t = tex(w, h, gl.RGBA32F); this.red.push({ w, h, t, f: fbo(t) }); } while (w > 8 || h > 8);
+    this.PW = 256; this.PH = 256;
+    const N = this.PW * this.PH, P = new Float32Array(N * 4);
+    for (let i = 0; i < N; i++) { P[i * 4] = Math.random() * W; P[i * 4 + 1] = Math.random() * H; P[i * 4 + 3] = 40 + 90 * Math.random(); P[i * 4 + 2] = Math.random() * P[i * 4 + 3]; }
+    this.p = [tex(this.PW, this.PH, gl.RGBA32F, false, P), tex(this.PW, this.PH, gl.RGBA32F)]; this.pf = this.p.map((t) => fbo(t));
+    this.time = 0; this.frame = 0; this.steps = 0;
+    // Simulationszeit je Videobild: Luft bei Endwind quert das Bild in „cross“ Sekunden
+    const mE = Math.max(set.m0, set.m1, 0.03), uE = free ? mE : mE / Math.sqrt(1 + 0.2 * mE * mE);
+    this.perFrame = Wv / (set.cross * set.fps * Math.max(uE, 0.03));
+  }
+  free() {
+    for (const t of [...this.u, this.A, this.B, this.mask, ...this.p, ...this.red.map((r) => r.t)]) gl.deleteTexture(t);
+    for (const f of [...this.f, this.fF, ...this.pf, ...this.red.map((r) => r.f)]) gl.deleteFramebuffer(f);
+  }
+  setMask(objs) {
+    const { W, H, Wv } = this, c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.translate(this.L, this.T); x.scale(Wv, Wv);
+    objs.forEach((o) => drawObj(x, o, o.solid));
+    const d = x.getImageData(0, 0, W, H).data, m = new Uint8Array(W * H); let n = 0;
+    for (let i = 0; i < W * H; i++) if (d[i * 4 + 3] >= 128) { m[i] = 255; n++; }
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.mask);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RED, gl.UNSIGNED_BYTE, m);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    return n;
+  }
+  maxSpeed() {
+    let src = this.u[0], n = [this.W, this.H];
+    this.red.forEach((r, i) => { use(PR.speed, { uU: src, uMask: this.mask, uN: n, uFirst: i ? 0 : 1 }); pass(r.f, r.w, r.h); src = r.t; n = [r.w, r.h]; });
+    const r = this.red[this.red.length - 1], b = new Float32Array(r.w * r.h * 4);
+    gl.readPixels(0, 0, r.w, r.h, gl.RGBA, gl.FLOAT, b);
+    let m = 0; for (let i = 0; i < b.length; i += 4) m = Math.max(m, b[i]);
+    return m;
+  }
+  wind() { const s = this.set, t = this.time - s.pre, k = t <= 0 ? 0 : s.ramp > 0 ? Math.min(1, t / s.ramp) : 1; return s.m0 + (s.m1 - s.m0) * k; }
+  // ein Videobild weiterrechnen
+  async advance(breathe) {
+    const mu = this.Wv / this.set.visc, uN = [this.W, this.H];
+    const chunk = Math.max(1, Math.floor(2e7 / (this.W * this.H)));   // kurze GPU-Pakete, damit der Rechner bedienbar bleibt
+    let left = this.perFrame;
+    gl.disable(gl.BLEND);
+    while (left > 1e-6) {
+      const s = this.maxSpeed();
+      if (!(s > 0) || s >= 1e6) throw new Error('Simulation instabil. Bitte Endwind oder Bildgröße verringern.');
+      const lim = Math.min(0.62 / s, 0.2 / mu), n = Math.min(chunk, Math.ceil(left / lim)), dt = Math.min(lim, left / n);
+      for (let i = 0; i < n; i++) {
+        const c = { uU0: this.u[0], uMask: this.mask, uN, uDt: dt, uMu: mu, uMach: Math.max(this.wind(), 0.02), uTunnel: this.set.kind === 'tunnel' ? 1 : 0 };
+        use(PR.step, { ...c, uU: this.u[0], uStage: 0 }); pass(this.f[1], this.W, this.H);
+        use(PR.step, { ...c, uU: this.u[1], uStage: 1 }); pass(this.f[2], this.W, this.H);
+        [this.u[0], this.u[2]] = [this.u[2], this.u[0]]; [this.f[0], this.f[2]] = [this.f[2], this.f[0]];
+      }
+      left -= n * dt; this.steps += n;
+      if (breathe && left > 1e-6) await breathe();
+    }
+    this.time += 1 / this.set.fps; this.frame++;
+    this.derive();
+    use(PR.part, { uP: this.p[0], uB: this.B, uMask: this.mask, uN, uT: this.perFrame, uSeed: this.frame }); pass(this.pf[1], this.PW, this.PH);
+    this.p.reverse(); this.pf.reverse();
+  }
+  derive() { gl.disable(gl.BLEND); use(PR.field, { uU: this.u[0], uMask: this.mask, uN: [this.W, this.H] }); pass(this.fF, this.W, this.H); }
+  show(w, h, look) {
+    if (glc.width !== w || glc.height !== h) { glc.width = w; glc.height = h; }
+    const c = { uN: [this.W, this.H], uOff: [this.L, this.T], uVis: [this.Wv, this.Hv], uRes: [w, h] }, r = range(look);
+    gl.disable(gl.BLEND);
+    use(PR.show, { ...c, uA: this.A, uMode: ['mach', 'pressure', 'density', 'schlieren'].indexOf(look.mode), uRange: r }); pass(null, w, h);
+    const n = Math.round(this.PW * this.PH * look.pn / 100 * 0.8);
+    if (n) {
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      if (look.mode === 'schlieren') gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
+      const mE = Math.max(look.m0, look.m1, 0.05);
+      use(PR.pdraw, { ...c, uP: this.p[0], uB: this.B, uPW: this.PW, uLen: w * 0.026 / Math.min(1, mE), uWid: w / 1080 * 1.5, uAlpha: 0.34 });
+      gl.drawArrays(gl.TRIANGLES, 0, n * 6); gl.disable(gl.BLEND);
+    }
+  }
+}
+function range(s) {
+  const m = s.vmax || autoMax(s);
+  if (s.mode === 'pressure') return s.kind === 'tunnel' ? [Math.pow(1 + 0.2 * m * m, -3.5), 1] : [Math.max(0, 1 - 0.7 * m * m), 1 + 0.7 * m * m];
+  if (s.mode === 'density') return s.kind === 'tunnel' ? [Math.pow(1 + 0.2 * m * m, -2.5), 1] : [Math.max(0, 1 - 0.5 * m * m), 1 + Math.min(4, 0.6 * m * m)];
+  return [0, m];
+}
+function autoMax(s) { const m = Math.max(s.m0, s.m1, 0.05); const v = s.kind === 'tunnel' ? (m >= 1 ? m : Math.min(1.6, m * 1.9)) : (m >= 1 ? m * 1.15 : m * 1.7); return v < 0.5 ? Math.ceil(v * 50) / 50 : Math.ceil(v * 10 - 1e-6) / 10; }
+
+/* ===== Objekte ===== */
+const objects = []; let sel = null, touched = false, nid = 1;
+function newCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+function drawObj(x, o, img) {
+  x.save(); x.translate(o.x, o.y); x.rotate(o.rot * Math.PI / 180); if (o.flip) x.scale(-1, 1);
+  const h = o.w * o.cut.height / o.cut.width; x.drawImage(img, -o.w / 2, -h / 2, o.w, h); x.restore();
+}
+// Hintergrund freistellen, auf Inhalt zuschneiden, massive Silhouette erzeugen
+function process(o) {
+  const w = o.src.width, h = o.src.height, c = newCanvas(w, h), x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(o.src, 0, 0);
+  const im = x.getImageData(0, 0, w, h), d = im.data;
+  if (o.bg) {
+    const ch = [[], [], []];
+    const edge = (i) => { if (d[i * 4 + 3] > 200) for (let k = 0; k < 3; k++) ch[k].push(d[i * 4 + k]); };
+    for (let i = 0; i < w; i++) { edge(i); edge((h - 1) * w + i); } for (let j = 0; j < h; j++) { edge(j * w); edge(j * w + w - 1); }
+    const ref = ch.map((a) => a.sort((p, q) => p - q)[a.length >> 1] || 0), T = o.tol;
+    const dist = (i) => Math.hypot(d[i * 4] - ref[0], d[i * 4 + 1] - ref[1], d[i * 4 + 2] - ref[2]);
+    const seen = new Uint8Array(w * h), st = new Int32Array(w * h); let n = 0;
+    const push = (i) => { if (!seen[i] && (d[i * 4 + 3] < 20 || dist(i) < T)) { seen[i] = 1; st[n++] = i; } };
+    for (let i = 0; i < w; i++) { push(i); push((h - 1) * w + i); } for (let j = 0; j < h; j++) { push(j * w); push(j * w + w - 1); }
+    while (n) { const i = st[--n], a = i % w; if (a) push(i - 1); if (a < w - 1) push(i + 1); if (i >= w) push(i - w); if (i < w * (h - 1)) push(i + w); }
+    for (let i = 0; i < w * h; i++) {
+      if (seen[i]) { d[i * 4 + 3] = 0; continue; }
+      const a = i % w;  // Randpixel weich auslaufen lassen (gegen helle Säume)
+      if ((a && seen[i - 1]) || (a < w - 1 && seen[i + 1]) || (i >= w && seen[i - w]) || (i < w * (h - 1) && seen[i + w])) d[i * 4 + 3] = Math.min(d[i * 4 + 3], 255 * clamp((dist(i) - T) / (T + 30) + 0.25, 0, 1));
+    }
+    x.putImageData(im, 0, 0);
+  }
+  let x0 = w, y0 = h, x1 = -1, y1 = -1, area = 0;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (d[(j * w + i) * 4 + 3] >= 128) { area++; if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j; }
+  if (x1 < 0) return false;
+  const cw = x1 - x0 + 1, chh = y1 - y0 + 1;
+  o.cut = newCanvas(cw, chh); o.cut.getContext('2d').drawImage(c, -x0, -y0);
+  // Silhouette: deckende Pixel fest, umschlossene Löcher ebenfalls
+  o.solid = newCanvas(cw, chh); const sx = o.solid.getContext('2d', { willReadFrequently: true }); sx.drawImage(o.cut, 0, 0);
+  const si = sx.getImageData(0, 0, cw, chh), s = si.data, air = new Uint8Array(cw * chh), st = new Int32Array(cw * chh); let n = 0;
+  const push = (i) => { if (!air[i] && s[i * 4 + 3] < 128) { air[i] = 1; st[n++] = i; } };
+  for (let i = 0; i < cw; i++) { push(i); push((chh - 1) * cw + i); } for (let j = 0; j < chh; j++) { push(j * cw); push(j * cw + cw - 1); }
+  while (n) { const i = st[--n], a = i % cw; if (a) push(i - 1); if (a < cw - 1) push(i + 1); if (i >= cw) push(i - cw); if (i < cw * (chh - 1)) push(i + cw); }
+  for (let i = 0; i < cw * chh; i++) { s[i * 4 + 3] = air[i] ? 0 : 255; }
+  sx.putImageData(si, 0, 0);
+  o.fill = area / (w * h);
+  return true;
+}
+function addImage(img, name, w = 0.33) {
+  const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height, s = Math.min(1, 1600 / Math.max(iw, ih));
+  const src = newCanvas(Math.max(1, Math.round(iw * s)), Math.max(1, Math.round(ih * s))), x = src.getContext('2d', { willReadFrequently: true });
+  x.drawImage(img, 0, 0, src.width, src.height);
+  const d = x.getImageData(0, 0, src.width, src.height).data; let tr = 0;
+  for (let i = 3; i < d.length; i += 4) if (d[i] < 128) tr++;
+  const o = { id: nid++, name, src, bg: tr / (d.length / 4) < 0.01, tol: 40, x: 0.36, y: FH / 2, w, rot: 0, flip: false };
+  if (!process(o)) { toast(`In „${name}“ ist kein Objekt zu erkennen (alles Hintergrund oder durchsichtig).`, true); return null; }
+  if (o.bg && o.fill > 0.9) toast(`„${name}“ hat keinen einfarbigen Hintergrund. Das ganze Rechteck gilt als Hindernis; am besten ein freigestelltes PNG verwenden.`, true);
+  const r = o.cut.height / o.cut.width; if (o.w * r > 0.5) o.w = 0.5 / r;
+  objects.push(o); if (!touched) arrange(); sel = o; changed(); return o;
+}
+function arrange() { const n = objects.length; objects.forEach((o, i) => { o.x = Math.max(0.36, 0.16 + o.w / 2); o.y = (n === 2 ? [0.3, 0.7][i] : (i + 0.5) / n) * FH; const h = o.w * o.cut.height / o.cut.width, mx = FH / n * 0.5; if (h > mx) o.w *= mx / h; }); }
+async function loadFiles(files) {
+  if (job) return;
+  for (const f of files) {
+    if (!f.type.startsWith('image/')) { toast(`„${f.name}“ ist keine Bilddatei.`, true); continue; }
+    const url = URL.createObjectURL(f);
+    try { const i = new Image(); i.src = url; await i.decode(); addImage(i, f.name.replace(/\.[^.]+$/, '') || 'Bild'); }
+    catch (e) { toast(`„${f.name}“ kann der Browser nicht öffnen. Bitte als PNG oder JPG speichern.`, true); }
+    finally { URL.revokeObjectURL(url); }
+  }
+}
+function demo(k) {
+  if (k === 'car') return addImage(drawCar(), 'Auto', 0.4);
+  const c = newCanvas(640, 640), x = c.getContext('2d');
+  if (k === 'ball') { const g = x.createRadialGradient(240, 220, 20, 320, 320, 300); g.addColorStop(0, '#fff'); g.addColorStop(1, '#7c8796'); x.fillStyle = g; x.arc(320, 320, 300, 0, 7); x.fill(); return addImage(c, 'Kugel', 0.18); }
+  if (k === 'wedge') { x.fillStyle = '#c9d1dc'; x.moveTo(10, 320); x.lineTo(630, 180); x.lineTo(630, 460); x.fill(); return addImage(c, 'Keil', 0.3); }
+  x.font = '480px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(k.slice(2), 320, 340);
+  return addImage(c, $('demo').querySelector(`[value="${k}"]`).textContent, 0.26);
+}
+/* ===== MP4-/WebM-Dateien schreiben ===== */
+class ByteWriter {
+  constructor(n = 1024) { this.a = new Uint8Array(n); this.n = 0; }
+  ensure(k) {
+    if (this.n + k <= this.a.length) return;
+    const b = new Uint8Array(Math.max(this.a.length * 2, this.n + k));
+    b.set(this.a.subarray(0, this.n));
+    this.a = b;
+  }
+  u8(v) { this.ensure(1); this.a[this.n++] = v & 255; }
+  u16(v) { this.ensure(2); this.a[this.n++] = (v >>> 8) & 255; this.a[this.n++] = v & 255; }
+  u24(v) { this.u8(v >>> 16); this.u16(v & 0xffff); }
+  u32(v) {
+    this.ensure(4); v >>>= 0;
+    this.a[this.n++] = v >>> 24; this.a[this.n++] = (v >>> 16) & 255; this.a[this.n++] = (v >>> 8) & 255; this.a[this.n++] = v & 255;
+  }
+  u64(v) { this.u32(Math.floor(v / 4294967296)); this.u32(v % 4294967296); }
+  str(s) { for (let i = 0; i < s.length; i++) this.u8(s.charCodeAt(i)); }
+  bytes(b) { this.ensure(b.length); this.a.set(b, this.n); this.n += b.length; }
+  zeros(k) { this.ensure(k); this.a.fill(0, this.n, this.n + k); this.n += k; }
+  done() { return this.a.slice(0, this.n); }
+}
+function mp4Box(type, fill) {
+  const w = new ByteWriter();
+  w.u32(0); w.str(type);
+  if (fill) fill(w);
+  const out = w.done();
+  new DataView(out.buffer).setUint32(0, out.length);
+  return out;
+}
+function mp4FullBox(type, version, flags, fill) {
+  return mp4Box(type, (w) => { w.u8(version); w.u24(flags); if (fill) fill(w); });
+}
+function toU8(d) {
+  if (d instanceof ArrayBuffer) return new Uint8Array(d.slice(0));
+  return new Uint8Array(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength));
+}
+const COLR_P = { bt709: 1, bt470bg: 5, smpte170m: 6, bt2020: 9, smpte432: 12 };
+const COLR_T = { bt709: 1, smpte170m: 6, linear: 8, 'iec61966-2-1': 13, pq: 16, hlg: 18 };
+const COLR_M = { rgb: 0, bt709: 1, bt470bg: 5, smpte170m: 6, 'bt2020-ncl': 9 };
+
+class Mp4Muxer {
+  constructor({ width, height, kind, fps }) {
+    this.width = width; this.height = height; this.kind = kind; this.fps = fps;
+    this.timescale = fps * 1000;
+    this.samples = []; this.desc = null; this.colorSpace = null; this.bytes = 0;
+    this.ext = 'mp4'; this.mime = 'video/mp4';
+  }
+  add(chunk, meta) {
+    const dc = meta && meta.decoderConfig;
+    if (dc) {
+      if (dc.description && !this.desc) this.desc = toU8(dc.description);
+      if (dc.colorSpace && !this.colorSpace) this.colorSpace = dc.colorSpace;
+    }
+    const data = new Uint8Array(chunk.byteLength);
+    chunk.copyTo(data);
+    this.samples.push({ data, key: chunk.type === 'key', ts: chunk.timestamp });
+    this.bytes += data.length;
+  }
+  finalize() {
+    const S = this.samples, N = S.length;
+    if (!N) throw new Error('Es wurden keine Videobilder aufgenommen.');
+    if (!this.desc) throw new Error('Der Encoder hat keine Decoder-Konfiguration (avcC/hvcC) geliefert.');
+    const fd = this.timescale / this.fps;
+    const pts = S.map((s) => Math.round(s.ts * this.fps / 1e6));
+    let base = Infinity;
+    for (const p of pts) if (p < base) base = p;
+    const off = new Int32Array(N);
+    let needCtts = false;
+    for (let i = 0; i < N; i++) { off[i] = (pts[i] - base - i) * fd; if (off[i] !== 0) needCtts = true; }
+    const keys = [];
+    S.forEach((s, i) => { if (s.key) keys.push(i + 1); });
+    const now = Math.floor(Date.now() / 1000) + 2082844800;
+    const durTs = N * fd, durMv = Math.round(N * 1000 / this.fps);
+    const matrix = (b) => [0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000].forEach((v) => b.u32(v));
+    const hevc = this.kind === 'hevc';
+    const cfgBox = mp4Box(hevc ? 'hvcC' : 'avcC', (b) => b.bytes(this.desc));
+    const cs = this.colorSpace;
+    const colr = cs && (cs.primaries in COLR_P) && (cs.transfer in COLR_T) && (cs.matrix in COLR_M)
+      ? mp4Box('colr', (b) => { b.str('nclx'); b.u16(COLR_P[cs.primaries]); b.u16(COLR_T[cs.transfer]); b.u16(COLR_M[cs.matrix]); b.u8(cs.fullRange ? 0x80 : 0); })
+      : null;
+    const entry = mp4Box(hevc ? 'hvc1' : 'avc1', (b) => {
+      b.zeros(6); b.u16(1);                 // reserved, data_reference_index
+      b.u16(0); b.u16(0); b.zeros(12);      // pre_defined, reserved, pre_defined[3]
+      b.u16(this.width); b.u16(this.height);
+      b.u32(0x00480000); b.u32(0x00480000); // 72 dpi
+      b.u32(0); b.u16(1);                   // reserved, frame_count
+      const name = 'Windkanal 2D';
+      b.u8(name.length); b.str(name); b.zeros(31 - name.length);
+      b.u16(0x0018); b.u16(0xffff);         // depth, pre_defined = -1
+      b.bytes(cfgBox);
+      if (colr) b.bytes(colr);
+      b.bytes(mp4Box('pasp', (p) => { p.u32(1); p.u32(1); }));
+    });
+    const buildMoov = (offsets, co64) => mp4Box('moov', (w) => {
+      w.bytes(mp4FullBox('mvhd', 0, 0, (b) => {
+        b.u32(now); b.u32(now); b.u32(1000); b.u32(durMv);
+        b.u32(0x00010000); b.u16(0x0100); b.u16(0); b.zeros(8);
+        matrix(b); b.zeros(24); b.u32(2);
+      }));
+      w.bytes(mp4Box('trak', (t) => {
+        t.bytes(mp4FullBox('tkhd', 0, 3, (b) => {
+          b.u32(now); b.u32(now); b.u32(1); b.u32(0); b.u32(durMv);
+          b.zeros(8); b.u16(0); b.u16(0); b.u16(0); b.u16(0);
+          matrix(b); b.u32(this.width * 65536); b.u32(this.height * 65536);
+        }));
+        t.bytes(mp4Box('mdia', (md) => {
+          md.bytes(mp4FullBox('mdhd', 0, 0, (b) => { b.u32(now); b.u32(now); b.u32(this.timescale); b.u32(durTs); b.u16(0x55c4); b.u16(0); }));
+          md.bytes(mp4FullBox('hdlr', 0, 0, (b) => { b.u32(0); b.str('vide'); b.zeros(12); b.str('VideoHandler'); b.u8(0); }));
+          md.bytes(mp4Box('minf', (mi) => {
+            mi.bytes(mp4FullBox('vmhd', 0, 1, (b) => b.zeros(8)));
+            mi.bytes(mp4Box('dinf', (di) => di.bytes(mp4FullBox('dref', 0, 0, (b) => { b.u32(1); b.bytes(mp4FullBox('url ', 0, 1)); }))));
+            mi.bytes(mp4Box('stbl', (st) => {
+              st.bytes(mp4FullBox('stsd', 0, 0, (b) => { b.u32(1); b.bytes(entry); }));
+              st.bytes(mp4FullBox('stts', 0, 0, (b) => { b.u32(1); b.u32(N); b.u32(fd); }));
+              if (needCtts) {
+                st.bytes(mp4FullBox('ctts', 1, 0, (b) => {
+                  const runs = [];
+                  for (let i = 0; i < N; i++) {
+                    if (runs.length && runs[runs.length - 1][1] === off[i]) runs[runs.length - 1][0]++;
+                    else runs.push([1, off[i]]);
+                  }
+                  b.u32(runs.length);
+                  for (const [c, o] of runs) { b.u32(c); b.u32(o); }
+                }));
+              }
+              if (keys.length < N) st.bytes(mp4FullBox('stss', 0, 0, (b) => { b.u32(keys.length); keys.forEach((k) => b.u32(k)); }));
+              st.bytes(mp4FullBox('stsc', 0, 0, (b) => { b.u32(1); b.u32(1); b.u32(1); b.u32(1); }));
+              st.bytes(mp4FullBox('stsz', 0, 0, (b) => { b.u32(0); b.u32(N); for (const s of S) b.u32(s.data.length); }));
+              if (co64) st.bytes(mp4FullBox('co64', 0, 0, (b) => { b.u32(N); for (const o of offsets) b.u64(o); }));
+              else st.bytes(mp4FullBox('stco', 0, 0, (b) => { b.u32(N); for (const o of offsets) b.u32(o); }));
+            }));
+          }));
+        }));
+      }));
+    });
+    const ftyp = mp4Box('ftyp', (w) => { w.str('isom'); w.u32(0x200); for (const b of ['isom', 'iso2', hevc ? 'hvc1' : 'avc1', 'mp41']) w.str(b); });
+    let total = 0;
+    for (const s of S) total += s.data.length;
+    const mdh = new ByteWriter(16);
+    if (total + 8 > 0xffffffff) { mdh.u32(1); mdh.str('mdat'); mdh.u64(total + 16); } else { mdh.u32(total + 8); mdh.str('mdat'); }
+    const mdatHead = mdh.done();
+    const zero = new Array(N).fill(0);
+    let co64 = false;
+    let moov = buildMoov(zero, false);
+    let start = ftyp.length + moov.length + mdatHead.length;
+    if (start + total > 0xffffffff) { co64 = true; moov = buildMoov(zero, true); start = ftyp.length + moov.length + mdatHead.length; }
+    const offsets = new Array(N);
+    let pos = start;
+    for (let i = 0; i < N; i++) { offsets[i] = pos; pos += S[i].data.length; }
+    moov = buildMoov(offsets, co64);
+    return new Blob([ftyp, moov, mdatHead, ...S.map((s) => s.data)], { type: 'video/mp4' });
+  }
+}
+
+/* =====================================================================
+   WebM-Muxer (Matroska/EBML, VP9) – Fallback
+   ===================================================================== */
+function ebmlId(id) { const b = []; while (id > 0) { b.unshift(id % 256); id = Math.floor(id / 256); } return b; }
+function ebmlSize(n) {
+  for (let len = 1; len <= 8; len++) {
+    if (n < 2 ** (7 * len) - 1) {
+      const b = new Array(len);
+      let v = n;
+      for (let i = len - 1; i >= 0; i--) { b[i] = v % 256; v = Math.floor(v / 256); }
+      b[0] |= 0x80 >> (len - 1);
+      return b;
+    }
+  }
+  throw new Error('EBML-Element zu groß');
+}
+function ebmlSize8(n) { const b = new Array(8); let v = n; for (let i = 7; i >= 1; i--) { b[i] = v % 256; v = Math.floor(v / 256); } b[0] = 0x01; return b; }
+function catU8(list) {
+  let n = 0;
+  for (const a of list) n += a.length;
+  const o = new Uint8Array(n);
+  let p = 0;
+  for (const a of list) { o.set(a, p); p += a.length; }
+  return o;
+}
+function ebmlEl(id, payload) {
+  const p = payload instanceof Uint8Array ? payload : Uint8Array.from(payload);
+  return catU8([Uint8Array.from([...ebmlId(id), ...ebmlSize(p.length)]), p]);
+}
+function ebmlUint(id, v) { const b = []; do { b.unshift(v % 256); v = Math.floor(v / 256); } while (v > 0); return ebmlEl(id, b); }
+function ebmlUintFixed(id, v, len) { const b = new Array(len); for (let i = len - 1; i >= 0; i--) { b[i] = v % 256; v = Math.floor(v / 256); } return ebmlEl(id, b); }
+function ebmlFloat(id, v) { const b = new Uint8Array(8); new DataView(b.buffer).setFloat64(0, v); return ebmlEl(id, b); }
+function ebmlStr(id, s) { return ebmlEl(id, new TextEncoder().encode(s)); }
+
+class WebmMuxer {
+  constructor({ width, height, fps, codecId = 'V_VP9' }) {
+    this.width = width; this.height = height; this.fps = fps; this.codecId = codecId;
+    this.frames = []; this.bytes = 0; this.ext = 'webm'; this.mime = 'video/webm';
+  }
+  add(chunk) {
+    const data = new Uint8Array(chunk.byteLength);
+    chunk.copyTo(data);
+    this.frames.push({ data, key: chunk.type === 'key' });
+    this.bytes += data.length;
+  }
+  finalize() {
+    const F = this.frames, N = F.length;
+    if (!N) throw new Error('Es wurden keine Videobilder aufgenommen.');
+    const msPerFrame = 1000 / this.fps;
+    const header = ebmlEl(0x1A45DFA3, catU8([
+      ebmlUint(0x4286, 1), ebmlUint(0x42F7, 1), ebmlUint(0x42F2, 4), ebmlUint(0x42F3, 8),
+      ebmlStr(0x4282, 'webm'), ebmlUint(0x4287, 4), ebmlUint(0x4285, 2),
+    ]));
+    const info = ebmlEl(0x1549A966, catU8([
+      ebmlUint(0x2AD7B1, 1000000), ebmlStr(0x4D80, 'Windkanal 2D'), ebmlStr(0x5741, 'Windkanal 2D'),
+      ebmlFloat(0x4489, N * msPerFrame),
+    ]));
+    const tracks = ebmlEl(0x1654AE6B, ebmlEl(0xAE, catU8([
+      ebmlUint(0xD7, 1), ebmlUint(0x73C5, 1), ebmlUint(0x9C, 0), ebmlStr(0x86, this.codecId), ebmlUint(0x83, 1),
+      ebmlUint(0x23E383, Math.round(1e9 / this.fps)),
+      ebmlEl(0xE0, catU8([ebmlUint(0xB0, this.width), ebmlUint(0xBA, this.height)])),
+    ])));
+    const clusters = [];
+    let cur = null;
+    F.forEach((f, i) => {
+      const t = Math.round(i * msPerFrame);
+      if (!cur || f.key || t - cur.time > 30000) {
+        cur = { time: t, parts: [], size: 0, pos: 0 };
+        clusters.push(cur);
+        const ts = ebmlUint(0xE7, t);
+        cur.parts.push(ts); cur.size += ts.length;
+      }
+      const rel = t - cur.time;
+      const blockHead = [0x81, (rel >> 8) & 255, rel & 255, f.key ? 0x80 : 0x00];
+      const head = Uint8Array.from([0xA3, ...ebmlSize(blockHead.length + f.data.length), ...blockHead]);
+      cur.parts.push(head, f.data);
+      cur.size += head.length + f.data.length;
+    });
+    const seekEntry = (id, pos) => ebmlEl(0x4DBB, catU8([ebmlEl(0x53AB, ebmlId(id)), ebmlUintFixed(0x53AC, pos, 8)]));
+    const seekHeadOf = (a, b, c) => ebmlEl(0x114D9B74, catU8([seekEntry(0x1549A966, a), seekEntry(0x1654AE6B, b), seekEntry(0x1C53BB6B, c)]));
+    let pos = seekHeadOf(0, 0, 0).length;
+    const infoPos = pos; pos += info.length;
+    const tracksPos = pos; pos += tracks.length;
+    const clusterHeads = clusters.map((c) => {
+      const h = Uint8Array.from([...ebmlId(0x1F43B675), ...ebmlSize8(c.size)]);
+      c.pos = pos; pos += h.length + c.size;
+      return h;
+    });
+    const cuesPos = pos;
+    const cues = ebmlEl(0x1C53BB6B, catU8(clusters.map((c) => ebmlEl(0xBB, catU8([
+      ebmlUint(0xB3, c.time), ebmlEl(0xB7, catU8([ebmlUint(0xF7, 1), ebmlUint(0xF1, c.pos)])),
+    ])))));
+    pos += cues.length;
+    const seekHead = seekHeadOf(infoPos, tracksPos, cuesPos);
+    const segHead = Uint8Array.from([...ebmlId(0x18538067), ...ebmlSize8(pos)]);
+    const parts = [header, segHead, seekHead, info, tracks];
+    clusters.forEach((c, i) => { parts.push(clusterHeads[i]); for (const p of c.parts) parts.push(p); });
+    parts.push(cues);
+    return new Blob(parts, { type: 'video/webm' });
+  }
+}
+
+function drawCar() {
+  const c = document.createElement('canvas');
+  c.width = 1600; c.height = 540;
+  const x = c.getContext('2d');
+  const body = new Path2D();
+  body.moveTo(96, 432);
+  body.bezierCurveTo(70, 428, 58, 398, 62, 372);
+  body.bezierCurveTo(66, 342, 88, 322, 130, 314);
+  body.bezierCurveTo(260, 292, 420, 280, 560, 262);
+  body.bezierCurveTo(640, 222, 720, 172, 800, 152);
+  body.bezierCurveTo(880, 134, 1010, 130, 1090, 142);
+  body.bezierCurveTo(1210, 162, 1330, 216, 1420, 258);
+  body.bezierCurveTo(1482, 268, 1526, 282, 1542, 304);
+  body.bezierCurveTo(1556, 334, 1552, 384, 1538, 422);
+  body.lineTo(1500, 434);
+  body.lineTo(1338, 434);
+  body.arc(1240, 434, 98, 0, Math.PI, true);
+  body.lineTo(438, 434);
+  body.arc(340, 434, 98, 0, Math.PI, true);
+  body.closePath();
+  const g = x.createLinearGradient(0, 130, 0, 440);
+  g.addColorStop(0, '#ff5a52'); g.addColorStop(0.45, '#dd2f35'); g.addColorStop(1, '#8e1720');
+  x.fillStyle = g; x.fill(body);
+  // Glanzlinie
+  x.strokeStyle = 'rgba(255,255,255,0.35)'; x.lineWidth = 5;
+  x.beginPath(); x.moveTo(150, 318); x.bezierCurveTo(400, 288, 520, 276, 600, 268); x.stroke();
+  x.beginPath(); x.moveTo(140, 382); x.lineTo(1500, 382); x.strokeStyle = 'rgba(0,0,0,0.18)'; x.lineWidth = 4; x.stroke();
+  // Fenster
+  const win = new Path2D();
+  win.moveTo(604, 262);
+  win.bezierCurveTo(664, 226, 738, 184, 808, 168);
+  win.bezierCurveTo(884, 152, 1000, 148, 1076, 158);
+  win.bezierCurveTo(1170, 174, 1270, 214, 1334, 252);
+  win.closePath();
+  const wg = x.createLinearGradient(0, 150, 0, 262);
+  wg.addColorStop(0, '#3b4a5e'); wg.addColorStop(1, '#141b25');
+  x.fillStyle = wg; x.fill(win);
+  x.fillStyle = '#b8222b'; x.fillRect(958, 150, 16, 114);
+  // Scheinwerfer / Rücklicht
+  x.fillStyle = '#fff6d6'; x.beginPath(); x.ellipse(118, 336, 34, 12, -0.12, 0, Math.PI * 2); x.fill();
+  x.fillStyle = '#ff2a3a'; x.beginPath(); x.ellipse(1530, 318, 14, 22, 0, 0, Math.PI * 2); x.fill();
+  // Räder
+  for (const wx of [340, 1240]) {
+    x.fillStyle = '#121418'; x.beginPath(); x.arc(wx, 434, 86, 0, Math.PI * 2); x.fill();
+    const rg = x.createRadialGradient(wx, 434, 10, wx, 434, 56);
+    rg.addColorStop(0, '#e3e7ec'); rg.addColorStop(1, '#79828e');
+    x.fillStyle = rg; x.beginPath(); x.arc(wx, 434, 54, 0, Math.PI * 2); x.fill();
+    x.strokeStyle = '#3a4048'; x.lineWidth = 7;
+    for (let k = 0; k < 5; k++) {
+      const a = k / 5 * Math.PI * 2;
+      x.beginPath(); x.moveTo(wx + Math.cos(a) * 14, 434 + Math.sin(a) * 14); x.lineTo(wx + Math.cos(a) * 50, 434 + Math.sin(a) * 50); x.stroke();
+    }
+    x.fillStyle = '#2b3038'; x.beginPath(); x.arc(wx, 434, 13, 0, Math.PI * 2); x.fill();
+  }
+  return c;
+}
+/* ===== Bildaufbau (Vorschau und Video identisch) ===== */
+const out = $('out'), ox = out.getContext('2d', { alpha: false }), ui = $('ui'), ux = ui.getContext('2d');
+const settings = () => ({ ...cfg, title: cfg.title.trim() });
+function compose(sim, w, h, look) {
+  if (out.width !== w) { out.width = w; out.height = h; }
+  sim.show(w, h, look);
+  ox.drawImage(glc, 0, 0);
+  ox.imageSmoothingQuality = 'high';
+  ox.save(); ox.scale(w, w); objects.forEach((o) => drawObj(ox, o, o.cut)); ox.restore();
+  const s = w / 450; ox.save(); ox.scale(s, s);
+  if (look.legend && look.mode !== 'schlieren') legend(look);
+  const M = 'ui-monospace,Menlo,Consolas,"DejaVu Sans Mono",monospace';
+  ox.textBaseline = 'alphabetic'; ox.fillStyle = '#fff'; ox.shadowColor = 'rgba(0,0,0,.75)'; ox.shadowBlur = 5 * s;
+  if (look.speed) { const m = sim.wind(); ox.textAlign = 'right'; ox.font = '700 27px ' + M; ox.fillText(look.unit === 'kmh' ? `${Math.round(m * KMH)} km/h` : `Mach ${de(m, 2)}`, 432, 48); }
+  if (look.title) { ox.textAlign = 'center'; let f = 25; do { ox.font = `700 ${f}px system-ui,sans-serif`; } while (ox.measureText(look.title).width > 410 && f-- > 10); ox.fillText(look.title, 225, 690); }
+  ox.restore();
+}
+function legend(s) {
+  const [a, b] = range(s), T = 42, B = 180, y = (v) => B - (v - a) / (b - a) * (B - T);
+  const dig = s.mode === 'mach' && b < 0.5 ? 3 : 2;
+  ox.fillStyle = 'rgba(8,22,38,.62)'; ox.beginPath(); ox.roundRect(16, 22, 85, 165, 3); ox.fill();
+  ox.fillStyle = '#fff'; ox.textAlign = 'left'; ox.textBaseline = 'middle';
+  ox.font = '10.5px ui-monospace,Menlo,Consolas,"DejaVu Sans Mono",monospace'; ox.fillText({ mach: 'MACH', pressure: 'DRUCK', density: 'DICHTE' }[s.mode], 22, 34);
+  const g = ox.createLinearGradient(0, B, 0, T), ch = (t, k) => Math.round(255 * clamp(1.5 - Math.abs(4 * t - k), 0, 1));
+  for (let i = 0; i <= 32; i++) { const t = i / 32; g.addColorStop(t, `rgb(${ch(t, 3)},${ch(t, 2)},${ch(t, 1)})`); }
+  ox.fillStyle = g; ox.fillRect(22, T, 11, B - T);
+  let ticks;
+  if (s.mode === 'mach') { ticks = [a, b]; for (const v of (b >= 1.15 ? [1, 0.7, 0.3] : [b * 0.75, b * 0.5, b * 0.25])) ticks.push(v); if (b >= 2.6) ticks.push(...[2, 3, 4, 5].filter((v) => v < b * 0.9)); }
+  else ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => a + t * (b - a));
+  ox.font = '9px ui-monospace,Menlo,Consolas,"DejaVu Sans Mono",monospace'; const used = [];
+  for (const v of ticks) { const p = y(v); if (used.some((q) => Math.abs(q - p) < 9)) continue; used.push(p);
+    ox.fillStyle = '#fff'; ox.fillRect(22, p - 0.5, 14, 1); ox.fillText(v === 0 ? '0' : v.toFixed(dig) + (s.mode === 'mach' && v === 1 ? ' SONIC' : ''), 40, clamp(p, T + 3, B - 3)); }
+}
+
+/* ===== Vorschau ===== */
+let sim = null, job = null, paused = false, halted = false, maskDirty = true, restart = true, busy = false, fpsAvg = 0, lastT = 0;
+const PREV = 216;
+const redo = () => { restart = true; };
+function changed() { maskDirty = true; refresh(); }
+async function loop(t) {
+  if (halted) return;
+  requestAnimationFrame(loop);
+  if (job || busy) return;
+  busy = true;
+  try {
+    const s = settings();
+    if (restart) { if (sim) sim.free(); sim = new Sim(PREV, { ...s, fps: 60 }); sim.setMask(objects); sim.derive(); maskDirty = false; restart = false; }
+    if (maskDirty) { sim.setMask(objects); sim.derive(); maskDirty = false; }
+    if (!paused) await sim.advance();
+    if (job) return;
+    compose(sim, 540, 960, s); drawUI();
+    if (lastT) fpsAvg = fpsAvg * 0.95 + 50 / Math.max(1, t - lastT); lastT = t;
+    if (sim.frame % 10 === 0 || paused) $('status').textContent = `Vorschau (grob): Wind ${cfg.unit === 'kmh' ? Math.round(sim.wind() * KMH) + ' km/h' : 'Mach ' + de(sim.wind(), 2)} · ${Math.round(fpsAvg)} Bilder/s`;
+  } catch (e) { console.error(e); if (!halted) { toast(e.message, true); paused = true; $('pause').textContent = 'Weiter'; restart = true; } }
+  finally { busy = false; }
+}
+function layout() {
+  const st = $('stage'), w = Math.max(120, Math.min(st.clientWidth - 28, (st.clientHeight - 80) / FH)), f = $('frame');
+  f.style.width = w + 'px'; f.style.height = w * FH + 'px'; const d = devicePixelRatio || 1; ui.width = w * d; ui.height = w * FH * d; if (!job) drawUI();
+}
+/* ===== Bearbeiten in der Vorschau (Rahmen erscheint nie im Video) ===== */
+const loc = (o, p) => { const a = -o.rot * Math.PI / 180, dx = p.x - o.x, dy = p.y - o.y; return { x: dx * Math.cos(a) - dy * Math.sin(a), y: dx * Math.sin(a) + dy * Math.cos(a) }; };
+const hh = (o) => o.w * o.cut.height / o.cut.width / 2;
+function drawUI() {
+  const w = ui.width; ux.setTransform(1, 0, 0, 1, 0, 0); ux.clearRect(0, 0, w, ui.height);
+  if (!sel || job) return;
+  const o = sel, d = w / ui.clientWidth; ux.translate(o.x * w, o.y * w); ux.rotate(o.rot * Math.PI / 180);
+  const a = o.w / 2 * w, b = hh(o) * w; ux.lineWidth = 1.5 * d; ux.strokeStyle = '#fff'; ux.setLineDash([5 * d, 4 * d]); ux.strokeRect(-a, -b, 2 * a, 2 * b); ux.setLineDash([]);
+  ux.beginPath(); ux.moveTo(0, b); ux.lineTo(0, b + 24 * d); ux.stroke();
+  ux.fillStyle = '#ffb02e'; for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) ux.fillRect(sx * a - 5 * d, sy * b - 5 * d, 10 * d, 10 * d);
+  ux.beginPath(); ux.arc(0, b + 24 * d, 7 * d, 0, 7); ux.fill();
+}
+const pt = (e) => { const r = ui.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.width }; };
+function hit(p) {
+  const k = 1 / ui.clientWidth;
+  if (sel) { const l = loc(sel, p), a = sel.w / 2, b = hh(sel); if (Math.hypot(l.x, l.y - b - 24 * k) < 13 * k) return { o: sel, a: 'rot' }; if (Math.abs(Math.abs(l.x) - a) < 11 * k && Math.abs(Math.abs(l.y) - b) < 11 * k) return { o: sel, a: 'size' }; }
+  for (let i = objects.length - 1; i >= 0; i--) { const o = objects[i], l = loc(o, p); if (Math.abs(l.x) <= o.w / 2 && Math.abs(l.y) <= hh(o)) return { o, a: 'move' }; }
+  return null;
+}
+let drag = null;
+ui.addEventListener('pointerdown', (e) => { if (job) return; if (document.activeElement) document.activeElement.blur(); const p = pt(e), h = hit(p); sel = h ? h.o : null; refresh(); if (!h) return; ui.setPointerCapture(e.pointerId); drag = { ...h, p, x: h.o.x, y: h.o.y, w: h.o.w, r: h.o.rot }; });
+ui.addEventListener('pointermove', (e) => {
+  const p = pt(e);
+  if (!drag || job) { const h = hit(p); ui.style.cursor = !h || job ? '' : { move: 'move', size: 'nwse-resize', rot: 'grab' }[h.a]; return; }
+  const o = drag.o; touched = true;
+  if (drag.a === 'move') { o.x = clamp(drag.x + p.x - drag.p.x, 0, 1); o.y = clamp(drag.y + p.y - drag.p.y, 0, FH); }
+  else if (drag.a === 'size') o.w = clamp(drag.w * Math.hypot(p.x - o.x, p.y - o.y) / Math.max(0.01, Math.hypot(drag.p.x - o.x, drag.p.y - o.y)), 0.05, 1);
+  else { const an = (q) => Math.atan2(q.y - o.y, q.x - o.x) * 180 / Math.PI; let r = drag.r + an(p) - an(drag.p); if (e.shiftKey) r = Math.round(r / 15) * 15; o.rot = ((r + 540) % 360) - 180; }
+  maskDirty = true; syncProps();
+});
+const endDrag = () => { drag = null; }; ui.addEventListener('pointerup', endDrag); ui.addEventListener('pointercancel', endDrag);
+ui.addEventListener('wheel', (e) => { const h = hit(pt(e)); if (!h || job) return; e.preventDefault(); touched = true; sel = h.o; sel.w = clamp(sel.w * Math.exp(-e.deltaY * 0.001), 0.05, 1); changed(); }, { passive: false });
+function refresh() {
+  const L = $('list'); L.textContent = '';
+  for (const o of objects) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'obj' + (o === sel ? ' on' : '');
+    const c = newCanvas(92, 64), k = Math.min(92 / o.cut.width, 64 / o.cut.height); c.getContext('2d').drawImage(o.cut, 46 - o.cut.width * k / 2, 32 - o.cut.height * k / 2, o.cut.width * k, o.cut.height * k);
+    const n = document.createElement('span'); n.textContent = o.name; b.append(c, n); b.onclick = () => { sel = o; refresh(); }; L.append(b);
+  }
+  syncProps();
+}
+function syncProps() { $('props').hidden = !sel; if (!sel) return; $('oW').value = sel.w * 100; $('oWo').textContent = Math.round(sel.w * 100) + ' %'; $('oR').value = sel.rot; $('oRo').textContent = Math.round(sel.rot) + '°'; $('oBg').checked = sel.bg; $('tolRow').hidden = !sel.bg; $('oT').value = sel.tol; $('oTo').textContent = sel.tol; }
+function del() { if (!sel) return; objects.splice(objects.indexOf(sel), 1); sel = null; if (!touched) arrange(); changed(); }
+function dup() { if (!sel) return; const o = { ...sel, id: nid++, y: clamp(sel.y + 0.25, 0, FH - 0.05) }; objects.push(o); sel = o; if (!touched) arrange(); changed(); }
+$('oW').oninput = (e) => { sel.w = e.target.value / 100; touched = true; maskDirty = true; syncProps(); };
+$('oR').oninput = (e) => { sel.rot = +e.target.value; maskDirty = true; syncProps(); };
+const reproc = () => { const ow = sel.cut.width, ok = process(sel); if (!ok) toast('Mit dieser Toleranz bleibt nichts übrig. Bitte verringern.', true); else sel.w = clamp(sel.w * sel.cut.width / ow, 0.05, 1); changed(); };
+$('oBg').onchange = (e) => { sel.bg = e.target.checked; reproc(); };
+$('oT').oninput = () => { $('oTo').textContent = $('oT').value; }; $('oT').onchange = (e) => { sel.tol = +e.target.value; reproc(); };
+$('oFlip').onclick = () => { sel.flip = !sel.flip; changed(); }; $('oDel').onclick = del; $('oDup').onclick = dup; $('oArr').onclick = () => { touched = false; arrange(); changed(); };
+
+/* ===== Einstellungen ===== */
+const NUM = ['ramp', 'dur', 'cross', 'pre'], SEL = ['unit', 'kind', 'mode', 'q', 'res', 'fps', 'visc'], CHK = ['legend', 'speed'], NUMSEL = ['q', 'res', 'fps', 'visc'];
+function syncCfg() {
+  for (const k of [...NUM, ...SEL]) $(k).value = cfg[k]; for (const k of CHK) $(k).checked = cfg[k];
+  $('title').value = cfg.title; $('pn').value = cfg.pn; $('pno').textContent = cfg.pn; $('vmax').value = cfg.vmax || '';
+  const km = cfg.unit === 'kmh';
+  for (const k of ['m0', 'm1']) { const i = $(k); i.step = km ? 10 : 0.1; i.min = km ? 25 : 0.02; i.max = km ? 6000 : 5; i.value = km ? Math.round(cfg[k] * KMH) : +cfg[k].toFixed(3); }
+  $('kindInfo').textContent = cfg.kind === 'tunnel' ? 'Geschlossener Kanal: Ab etwa Mach 0,6 staut sich die Luft vor den Objekten und schießt dahinter mit Überschall weiter. Der Wind gibt die angestrebte Machzahl hinter den Objekten vor.' : 'Offene Umgebung: Die Luft trifft mit genau dieser Geschwindigkeit auf die Objekte. Über Mach 1 bildet sich eine Bugwelle davor.';
+}
+const fix = (id, v, lo, hi) => { v = parseFloat(v); if (!Number.isFinite(v)) v = cfg[id]; return clamp(v, lo, hi); };
+function onCfg(k, v, re) { cfg[k] = v; save(); syncCfg(); if (re) redo(); }
+for (const k of NUM) $(k).onchange = (e) => onCfg(k, fix(k, e.target.value, +e.target.min, +e.target.max), true);
+for (const k of SEL) $(k).onchange = (e) => onCfg(k, NUMSEL.includes(k) ? +e.target.value : e.target.value, ['kind', 'visc'].includes(k));
+for (const k of CHK) $(k).onchange = (e) => onCfg(k, e.target.checked);
+for (const k of ['m0', 'm1']) $(k).onchange = (e) => { const f = cfg.unit === 'kmh' ? KMH : 1; const v = parseFloat(e.target.value) / f; onCfg(k, Number.isFinite(v) ? clamp(v, 0.02, 5) : cfg[k], true); };
+$('title').oninput = (e) => { cfg.title = e.target.value; save(); }; $('pn').oninput = (e) => onCfg('pn', +e.target.value);
+$('vmax').onchange = (e) => { const v = parseFloat(e.target.value); onCfg('vmax', v > 0 ? clamp(v, 0.05, 8) : null); };
+$('defaults').onclick = () => { cfg = { ...DEFAULTS }; save(); syncCfg(); redo(); };
+$('restart').onclick = redo; $('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Weiter' : 'Pause'; };
+$('drop').onclick = () => $('file').click(); $('file').onchange = (e) => { loadFiles([...e.target.files]); e.target.value = ''; };
+$('demo').onchange = (e) => { if (e.target.value) demo(e.target.value); e.target.value = ''; };
+addEventListener('dragover', (e) => { e.preventDefault(); $('drop').classList.add('over'); });
+addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('drop').classList.remove('over'); });
+addEventListener('drop', async (e) => {
+  e.preventDefault(); $('drop').classList.remove('over'); if (job) { toast('Bitte warten, bis das Video fertig ist.'); return; }
+  const files = [...e.dataTransfer.files], n = objects.length, over = e.target === ui ? pt(e) : null;
+  await loadFiles(files);
+  if (over && objects.length === n + 1) { touched = true; const o = objects[n]; o.x = clamp(over.x, 0, 1); o.y = clamp(over.y, 0, FH); changed(); }
+});
+addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) loadFiles(f); });
+addEventListener('keydown', (e) => { if (/INPUT|SELECT|BUTTON|SUMMARY/.test(e.target.tagName) || job) return; if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); del(); } if (e.key === ' ') { e.preventDefault(); $('pause').click(); } if (e.key === 'Escape') { sel = null; refresh(); } });
+addEventListener('beforeunload', (e) => { if (job) { e.preventDefault(); e.returnValue = ''; } });
+
+/* ===== Video erstellen ===== */
+async function pickCodec(w, h, fps, bitrate) {
+  if (typeof VideoEncoder === 'undefined') return null;
+  const L = w > 1080
+    ? [['avc', 'avc1.640034'], ['avc', 'avc1.640033'], ['hevc', 'hvc1.1.6.L153.B0'], ['vp9', 'vp09.00.51.08']]
+    : [['avc', 'avc1.64002A'], ['avc', 'avc1.4D402A'], ['avc', 'avc1.42E02A'], ['hevc', 'hvc1.1.6.L123.B0'], ['vp9', 'vp09.00.41.08']];
+  for (const [kind, codec] of L) for (const hardwareAcceleration of ['no-preference', 'prefer-software']) {
+    const c = { codec, width: w, height: h, bitrate, framerate: fps, hardwareAcceleration, latencyMode: 'quality' }; if (kind === 'avc') c.avc = { format: 'avc' }; if (kind === 'hevc') c.hevc = { format: 'hevc' };
+    try { if ((await VideoEncoder.isConfigSupported(c)).supported) return { kind, c }; } catch (e) { /* nächster */ }
+  }
+  return null;
+}
+// Kurz an den Browser abgeben; anders als Timer im Hintergrund-Tab nicht gebremst
+const chan = new MessageChannel(); let wake = null; chan.port1.onmessage = () => { const w = wake; wake = null; if (w) w(); };
+const breathe = () => new Promise((r) => { wake = r; chan.port2.postMessage(0); });
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const SECS = ['secObj', 'secWind', 'secLook', 'secOut'];
+function lock(on) { for (const id of SECS) $(id).inert = on; for (const id of ['go', 'restart', 'pause']) $(id).disabled = on; for (const id of SECS) $(id).style.opacity = on ? 0.5 : ''; $('job').hidden = !on; }
+async function render() {
+  if (job) return;
+  if (!objects.length) { toast('Bitte zuerst ein Bild hinzufügen.', true); return; }
+  const J = job = { cancel: false }; let S = null, enc = null;
+  lock(true); $('jobT').textContent = 'Simulation läuft'; $('prog').value = 0; $('jobI').textContent = 'Wird vorbereitet …'; $('job').scrollIntoView({ block: 'end' });
+  try {
+    while (busy) await new Promise((r) => setTimeout(r, 5));
+    const s = settings(), w = s.res, h = w * 16 / 9, total = Math.round(s.dur * s.fps), pre = Math.round(s.pre * s.fps);
+    const pick = await pickCodec(w, h, s.fps, (w > 1080 ? 90e6 : 30e6) * (s.fps > 30 ? 1 : 0.7));
+    if (!pick) throw new Error('Dieser Browser kann keine Videos erzeugen. Bitte aktuelles Chrome oder Edge verwenden.');
+    const mux = pick.kind === 'vp9' ? new WebmMuxer({ width: w, height: h, fps: s.fps }) : new Mp4Muxer({ width: w, height: h, kind: pick.kind, fps: s.fps });
+    let err = null;
+    enc = new VideoEncoder({ output: (c, m) => { try { mux.add(c, m); } catch (e) { err = e; } }, error: (e) => { err = e; } }); enc.configure(pick.c);
+    S = new Sim(s.q, s); S.setMask(objects);
+    const t0 = performance.now(); drawUI();
+    for (let i = -pre; i < total; i++) {
+      await S.advance(breathe);
+      if (J.cancel) throw 'cancel'; if (err) throw err;
+      if (i >= 0) {
+        compose(S, w, h, s);
+        const f = new VideoFrame(out, { timestamp: Math.round(i * 1e6 / s.fps), duration: Math.round(1e6 / s.fps) });
+        enc.encode(f, { keyFrame: i % (s.fps * 2) === 0 }); f.close();
+        while (enc.encodeQueueSize > 4 && !err) await new Promise((r) => { enc.addEventListener('dequeue', r, { once: true }); setTimeout(r, 200); });
+      }
+      const k = (i + pre + 1) / (total + pre), el = (performance.now() - t0) / 1000; $('prog').value = k;
+      $('jobI').textContent = `${i < 0 ? 'Vorlauf' : `Bild ${i + 1} von ${total}`} · ${mmss(el)} vergangen${k > 0.01 ? ` · noch etwa ${mmss(el / k * (1 - k))}` : ''}`;
+      await breathe();
+    }
+    $('jobT').textContent = 'Video wird gespeichert'; await enc.flush(); if (err) throw err;
+    deliver(mux.finalize(), mux.ext, s, total, (performance.now() - t0) / 1000);
+  } catch (e) { if (e === 'cancel') toast('Abgebrochen.'); else { console.error(e); toast('Video konnte nicht erstellt werden: ' + (e.message || e), true); } }
+  finally { if (enc && enc.state !== 'closed') enc.close(); if (S && !halted) S.free(); job = null; lock(false); restart = true; }
+}
+let lastUrl = null;
+function deliver(blob, ext, s, frames, secs) {
+  if (lastUrl) URL.revokeObjectURL(lastUrl); lastUrl = URL.createObjectURL(blob);
+  const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-'), name = `windkanal_${d}.${ext}`;
+  const R = $('result'); R.hidden = false; R.innerHTML = '<h2>Fertiges Video</h2><video controls loop muted playsinline></video><p><a>Noch einmal herunterladen</a></p><p class="mut"></p>';
+  R.querySelector('video').src = lastUrl; const a = R.querySelector('a'); a.href = lastUrl; a.download = name; a.click();
+  R.querySelector('.mut').textContent = `${s.res} × ${s.res * 16 / 9}, ${s.fps} fps, ${de(frames / s.fps)} s, ${de(blob.size / 1e6)} MB · gerechnet in ${mmss(secs)} min`;
+  R.scrollIntoView({ block: 'end' }); toast('Video gespeichert: ' + name);
+}
+$('go').onclick = render; $('cancel').onclick = () => { if (job) job.cancel = true; };
+
+new ResizeObserver(layout).observe($('stage'));
+syncCfg(); demo('e:🐄'); demo('car'); sel = null; refresh(); layout();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
